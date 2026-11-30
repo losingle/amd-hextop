@@ -3,9 +3,14 @@
 
 pub mod cpu;
 pub mod demo;
+#[cfg(target_os = "linux")]
 pub mod kfd;
+#[cfg(target_os = "linux")]
 pub mod procfs;
+#[cfg(target_os = "linux")]
 pub mod sysfs;
+#[cfg(target_os = "windows")]
+pub mod windows;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,8 +20,15 @@ use std::time::{Duration, Instant};
 
 use cpu::{CpuCollector, CpuSnapshot};
 use demo::DemoSimulator;
+#[cfg(target_os = "linux")]
 use procfs::{collect_processes_for_gpus, finalize_gpu_processes};
+#[cfg(target_os = "linux")]
 use sysfs::{discover_amd_gpus, read_gpu_telemetry, GpuDeviceInfo};
+#[cfg(target_os = "windows")]
+use windows::{
+    collect_processes_for_gpus, discover_amd_gpus, finalize_gpu_processes, read_gpu_telemetry,
+    GpuDeviceInfo,
+};
 
 /// Polling period of the collector thread (4 Hz).
 pub const COLLECT_INTERVAL: Duration = Duration::from_millis(250);

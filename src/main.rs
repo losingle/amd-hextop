@@ -49,6 +49,60 @@ struct Cli {
     /// Target render FPS (default 30)
     #[arg(long, default_value_t = 30)]
     fps: u8,
+
+    /// Print one telemetry sample for every adapter and exit (no TUI)
+    #[arg(long)]
+    probe: bool,
+}
+
+/// One-shot telemetry dump used to validate a backend on a real host.
+fn print_probe() {
+    #[cfg(target_os = "windows")]
+    {
+        println!("backend=windows");
+        println!("adlx_available={}", collector::windows::adlx::available());
+        let why = collector::windows::adlx::last_error();
+        if !why.is_empty() {
+            println!("adlx_last_error={why}");
+        }
+        for sample in collector::windows::adlx::sample_all() {
+            println!(
+                "adlx name={:?} pnp={:?} edge={:?} hotspot={:?} power={:?} board={:?} fan={:?} sclk={:?} mclk={:?} usage={:?}",
+                sample.name, sample.pnp_string, sample.edge_temp_c, sample.junction_temp_c,
+                sample.power_watts, sample.board_power_watts, sample.fan_rpm, sample.sclk_mhz,
+                sample.mclk_mhz, sample.usage_percent
+            );
+        }
+        for dev in collector::windows::discover_amd_gpus() {
+            let tel = collector::windows::read_gpu_telemetry(&dev);
+            println!(
+                "gpu id={} model={:?} cu={} est={} total={}MiB used={}MiB busy={:?} edge={:?} hotspot={:?} power={:?} fan={:?} sclk={:?} mclk={:?}",
+                dev.pci_slot, dev.model_name, dev.cu_count, dev.cu_estimated,
+                tel.vram_total_bytes / 1_048_576, tel.vram_used_bytes / 1_048_576,
+                tel.gpu_busy_percent, tel.edge_temp_c, tel.junction_temp_c, tel.power_watts,
+                tel.fan_rpm, tel.sclk_mhz, tel.mclk_mhz
+            );
+            let procs = collector::windows::collect_processes_for_gpus(&[(dev.pci_slot.as_str(), tel.vram_used_bytes)]);
+            if let Some(list) = procs.get(&dev.pci_slot) {
+                for p in list.iter().take(8) {
+                    println!("  pid={} name={:?} {}MiB system={}", p.pid, p.name, p.vram_bytes / 1_048_576, p.is_system);
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        println!("backend=linux");
+        for dev in collector::sysfs::discover_amd_gpus() {
+            let tel = collector::sysfs::read_gpu_telemetry(&dev);
+            println!(
+                "gpu model={:?} cu={} total={}MiB used={}MiB busy={:?} edge={:?} hotspot={:?} power={:?}",
+                dev.model_name, dev.cu_count, tel.vram_total_bytes / 1_048_576,
+                tel.vram_used_bytes / 1_048_576, tel.gpu_busy_percent, tel.edge_temp_c,
+                tel.junction_temp_c, tel.power_watts
+            );
+        }
+    }
 }
 
 fn parse_granularity(s: &str) -> Result<Granularity, String> {
@@ -112,6 +166,10 @@ fn install_panic_hook() {
 
 fn main() -> io::Result<()> {
     let cli = Cli::parse();
+    if cli.probe {
+        print_probe();
+        return Ok(());
+    }
     install_panic_hook();
 
     let fps = cli.fps.clamp(1, 120);

@@ -9,7 +9,10 @@
 use std::time::Instant;
 
 use super::cpu::{CoreLoad, CpuSnapshot};
+#[cfg(target_os = "linux")]
 use super::procfs::finalize_gpu_processes;
+#[cfg(target_os = "windows")]
+use super::windows::finalize_gpu_processes;
 use super::{GpuSnapshot, ProcessVram, SystemSnapshot};
 
 const GIB: u64 = 1024 * 1024 * 1024;

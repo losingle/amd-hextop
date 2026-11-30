@@ -85,6 +85,17 @@ pub fn pad_x(area: Rect, cols: u16) -> Rect {
     }
 }
 
+/// Peak readout styled exactly like the `E35°` / `J36°` / `M36°` labels:
+/// a single leading space, a muted `Max` label glued to the value, and no
+/// ambiguous-width glyphs that some fonts render wider than one cell.
+fn peak_spans<'a>(value: String, theme: &Theme) -> [Span<'a>; 3] {
+    [
+        Span::raw(" "),
+        Span::styled("Max", Style::default().fg(theme.text_muted)),
+        Span::styled(value, Style::default().fg(theme.text)),
+    ]
+}
+
 /// Render a header row + 1-or-2-row Braille Temperature & Power trend pair inside `area`.
 ///
 /// When `rich_headers` is `true` (multi-GPU tile sidebar), the headers carry the
@@ -166,10 +177,7 @@ pub fn render_gpu_trend_blocks(
         }
         if let Some(pk) = t_peak {
             if w >= 26 {
-                t_hdr.push(Span::styled(
-                    format!(" ▲ {pk:.0}°"),
-                    Style::default().fg(theme.text_muted),
-                ));
+                t_hdr.extend(peak_spans(format!("{pk:.0}°"), theme));
             }
         }
     } else {
@@ -188,10 +196,7 @@ pub fn render_gpu_trend_blocks(
             t_hdr.push(Span::styled("N/A", Style::default().fg(theme.text_muted)));
         }
         if let Some(pk) = t_peak {
-            t_hdr.push(Span::styled(
-                format!("  ▲ {pk:.0}°"),
-                Style::default().fg(theme.text_muted),
-            ));
+            t_hdr.extend(peak_spans(format!("{pk:.0}°"), theme));
         }
     }
 
@@ -259,10 +264,7 @@ pub fn render_gpu_trend_blocks(
             }
         }
         if let Some(pk) = p_peak {
-            p_hdr.push(Span::styled(
-                format!("  ▲ {pk:.0}W"),
-                Style::default().fg(theme.text_muted),
-            ));
+            p_hdr.extend(peak_spans(format!("{pk:.0}W"), theme));
         }
 
         frame.render_widget(

@@ -167,7 +167,7 @@ pub fn render_gpu_trend_blocks(
         if let Some(pk) = t_peak {
             if w >= 26 {
                 t_hdr.push(Span::styled(
-                    format!(" ▲{pk:.0}°"),
+                    format!(" ▲ {pk:.0}°"),
                     Style::default().fg(theme.text_muted),
                 ));
             }
@@ -189,7 +189,7 @@ pub fn render_gpu_trend_blocks(
         }
         if let Some(pk) = t_peak {
             t_hdr.push(Span::styled(
-                format!("  ▲{pk:.0}°"),
+                format!("  ▲ {pk:.0}°"),
                 Style::default().fg(theme.text_muted),
             ));
         }
@@ -260,7 +260,7 @@ pub fn render_gpu_trend_blocks(
         }
         if let Some(pk) = p_peak {
             p_hdr.push(Span::styled(
-                format!("  ▲{pk:.0}W"),
+                format!("  ▲ {pk:.0}W"),
                 Style::default().fg(theme.text_muted),
             ));
         }

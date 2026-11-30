@@ -10,7 +10,7 @@ use ratatui::Frame;
 use crate::collector::{GpuSnapshot, SystemSnapshot};
 use crate::state::{fan_rotor_glyph, AppState, GpuVisualState};
 use crate::ui::format::{
-    meter_bar_line, meter_bar_span, meter_track_span, render_gpu_trend_blocks,
+    meter_bar_line, meter_bar_span, meter_track_span, pad_x, render_gpu_trend_blocks,
     render_process_table_inner, vram_usage_color,
 };
 use crate::ui::theme::Theme;
@@ -36,7 +36,7 @@ pub fn render_telemetry_hud(
                 .add_modifier(Modifier::BOLD),
         ));
 
-    let inner = block.inner(area);
+    let inner = pad_x(block.inner(area), 1);
     frame.render_widget(block, area);
 
     if inner.width < 10 || inner.height < 3 {
@@ -352,7 +352,7 @@ pub fn render_trend_panel(
                 .add_modifier(Modifier::BOLD),
         ));
 
-    let inner = block.inner(area);
+    let inner = pad_x(block.inner(area), 1);
     frame.render_widget(block, area);
 
     if inner.width < 12 || inner.height < 4 {
@@ -360,7 +360,7 @@ pub fn render_trend_panel(
     }
 
     let chart_h: u16 = if inner.height >= 6 { 2 } else { 1 };
-    render_gpu_trend_blocks(frame, inner, gpu, visual, theme, chart_h, true);
+    render_gpu_trend_blocks(frame, inner, gpu, visual, theme, chart_h, false);
 }
 
 /// Render the bottom-right scrollable Process Legend panel in Single-GPU view.
@@ -391,7 +391,7 @@ pub fn render_process_legend(
                 .add_modifier(Modifier::BOLD),
         ));
 
-    let inner = block.inner(area);
+    let inner = pad_x(block.inner(area), 1);
     frame.render_widget(block, area);
     render_process_table_inner(frame, inner, gpu, visual, app, theme);
 }

@@ -12,7 +12,7 @@ use ratatui::Frame;
 use crate::collector::{GpuSnapshot, SystemSnapshot};
 use crate::state::{fan_rotor_glyph, AppState, GpuVisualState};
 use crate::ui::format::{
-    format_vram_compact, meter_bar_line, meter_bar_span, meter_track_span,
+    format_vram_compact, meter_bar_line, meter_bar_span, meter_track_span, pad_x,
     render_gpu_inline_trends, render_gpu_trend_blocks, render_process_table_inner, truncate_str,
     vram_usage_color,
 };
@@ -20,13 +20,17 @@ use crate::ui::theme::Theme;
 
 /// Render borderless GPU Telemetry + Braille Temp/Power Micro-Line Charts + Top Processes
 /// inside the right sub-pane of a unified multi-GPU cockpit tile.
+///
+/// Uses uniform 1-column left/right padding and merges `TEMP` and `PWR` readouts
+/// directly into their Braille trend headers so no metric is ever duplicated.
 pub fn render_tile_sidebar(
     frame: &mut Frame<'_>,
-    area: Rect,
+    raw_area: Rect,
     gpu: &GpuSnapshot,
     visual: &GpuVisualState,
     theme: &Theme,
 ) {
+    let area = pad_x(raw_area, 1);
     if area.width < 12 || area.height < 4 {
         return;
     }
@@ -34,7 +38,7 @@ pub fn render_tile_sidebar(
     let mut y = area.y;
     let y_end = area.y + area.height;
     let w = area.width;
-    let compact = w < 26;
+    let compact = w < 24;
 
     // 1. VRAM summary + optional bar
     let vram_pct = gpu.vram_percent();
@@ -59,8 +63,8 @@ pub fn render_tile_sidebar(
     );
     y += 1;
 
-    if y < y_end && area.height >= 13 {
-        let bw = usize::from(w.saturating_sub(1)).clamp(4, 34);
+    if y < y_end && area.height >= 12 {
+        let bw = usize::from(w).clamp(4, 34);
         frame.render_widget(
             Paragraph::new(meter_bar_line(vram_pct / 100.0, bw, vram_color, theme))
                 .style(Style::default().bg(theme.panel_bg)),
@@ -84,8 +88,8 @@ pub fn render_tile_sidebar(
         theme.bus_tail.to_color()
     };
 
-    if area.height >= 10 {
-        let bw = usize::from(w.saturating_sub(11)).clamp(4, 24);
+    if area.height >= 9 {
+        let bw = usize::from(w.saturating_sub(10)).clamp(4, 24);
         for (lbl, pct, col) in [("GFX  ", gfx_pct, gfx_color), ("UMC  ", umc_pct, umc_color)] {
             if y >= y_end {
                 return;
@@ -139,145 +143,34 @@ pub fn render_tile_sidebar(
         return;
     }
 
-    // 3. Power & Fan
+    // 3. Fan speed (shown once, never duplicated)
     let rotor = fan_rotor_glyph(visual.fan_phase, gpu.fan_rpm, gpu.fan_percent);
     let fan_color = theme.fan_color(gpu.fan_percent, gpu.fan_rpm);
-    if area.height >= 12 {
-        let pwr_line = match (gpu.power_watts, gpu.power_cap_watts) {
-            (Some(pw), Some(cap)) if cap > 0.0 && !compact => Line::from(vec![
-                Span::styled("PWR  ", Style::default().fg(theme.text_muted)),
-                Span::styled(
-                    format!("{pw:.0} W"),
-                    Style::default()
-                        .fg(theme.power_color(pw, gpu.power_cap_watts))
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(
-                    format!(" / {cap:.0} W"),
-                    Style::default().fg(theme.text_muted),
-                ),
-            ]),
-            (Some(pw), _) => Line::from(vec![
-                Span::styled("PWR  ", Style::default().fg(theme.text_muted)),
-                Span::styled(
-                    format!("{pw:.0} W"),
-                    Style::default()
-                        .fg(theme.power_color(pw, gpu.power_cap_watts))
-                        .add_modifier(Modifier::BOLD),
-                ),
-            ]),
-            (None, _) => Line::from(vec![
-                Span::styled("PWR  ", Style::default().fg(theme.text_muted)),
-                Span::styled("N/A", Style::default().fg(theme.text_muted)),
-            ]),
-        };
-        frame.render_widget(
-            Paragraph::new(pwr_line).style(Style::default().bg(theme.panel_bg)),
-            Rect::new(area.x, y, w, 1),
-        );
-        y += 1;
-
-        if y < y_end {
-            let fan_txt = match (gpu.fan_rpm, gpu.fan_percent) {
-                (Some(rpm), Some(pct)) => format!("{rpm} RPM ({pct}%)"),
-                (Some(rpm), None) => format!("{rpm} RPM"),
-                (None, Some(pct)) => format!("{pct}%"),
-                (None, None) => "Passive".to_string(),
-            };
-            let fan_line = Line::from(vec![
-                Span::styled("FAN  ", Style::default().fg(theme.text_muted)),
-                Span::styled(
-                    format!("{rotor} "),
-                    Style::default().fg(fan_color).add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(fan_txt, Style::default().fg(fan_color)),
-            ]);
-            frame.render_widget(
-                Paragraph::new(fan_line).style(Style::default().bg(theme.panel_bg)),
-                Rect::new(area.x, y, w, 1),
-            );
-            y += 1;
-        }
-    } else {
-        let pw_str = gpu
-            .power_watts
-            .map(|pw| format!("{pw:.0}W"))
-            .unwrap_or_else(|| "—".to_string());
-        let fn_str = match (gpu.fan_rpm, gpu.fan_percent) {
-            (Some(rpm), Some(pct)) => format!("{rpm}r {pct}%"),
-            (Some(rpm), None) => format!("{rpm}r"),
-            (None, Some(pct)) => format!("{pct}%"),
-            (None, None) => "Pass".to_string(),
-        };
-        let pf = Line::from(vec![
-            Span::styled(
-                pw_str,
-                Style::default()
-                    .fg(gpu
-                        .power_watts
-                        .map(|pw| theme.power_color(pw, gpu.power_cap_watts))
-                        .unwrap_or(theme.text))
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(" "),
-            Span::styled(
-                format!("{rotor} "),
-                Style::default().fg(fan_color).add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(fn_str, Style::default().fg(fan_color)),
-        ]);
-        frame.render_widget(
-            Paragraph::new(pf).style(Style::default().bg(theme.panel_bg)),
-            Rect::new(area.x, y, w, 1),
-        );
-        y += 1;
-    }
+    let fan_txt = match (gpu.fan_rpm, gpu.fan_percent) {
+        (Some(rpm), Some(pct)) => format!("{rpm} RPM ({pct}%)"),
+        (Some(rpm), None) => format!("{rpm} RPM"),
+        (None, Some(pct)) => format!("{pct}%"),
+        (None, None) => "Passive".to_string(),
+    };
+    let fan_line = Line::from(vec![
+        Span::styled("FAN  ", Style::default().fg(theme.text_muted)),
+        Span::styled(
+            format!("{rotor} "),
+            Style::default().fg(fan_color).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(fan_txt, Style::default().fg(fan_color)),
+    ]);
+    frame.render_widget(
+        Paragraph::new(fan_line).style(Style::default().bg(theme.panel_bg)),
+        Rect::new(area.x, y, w, 1),
+    );
+    y += 1;
     if y >= y_end {
         return;
     }
 
-    // 4. Temps (Edge / Junc / Mem)
-    let mut tspans = vec![Span::styled(
-        if compact { "T " } else { "TEMP " },
-        Style::default().fg(theme.text_muted),
-    )];
-    if let Some(e) = gpu.edge_temp_c {
-        tspans.push(Span::styled("E", Style::default().fg(theme.text_muted)));
-        tspans.push(Span::styled(
-            format!("{e:.0}°"),
-            Style::default()
-                .fg(theme.temp_color(e))
-                .add_modifier(Modifier::BOLD),
-        ));
-    }
-    if let Some(j) = gpu.junction_temp_c {
-        tspans.push(Span::styled(" J", Style::default().fg(theme.text_muted)));
-        tspans.push(Span::styled(
-            format!("{j:.0}°"),
-            Style::default()
-                .fg(theme.temp_color(j))
-                .add_modifier(Modifier::BOLD),
-        ));
-    }
-    if let Some(m) = gpu.mem_temp_c {
-        if w >= 22 {
-            tspans.push(Span::styled(" M", Style::default().fg(theme.text_muted)));
-            tspans.push(Span::styled(
-                format!("{m:.0}°"),
-                Style::default()
-                    .fg(theme.temp_color(m))
-                    .add_modifier(Modifier::BOLD),
-            ));
-        }
-    }
-    frame.render_widget(
-        Paragraph::new(Line::from(tspans)).style(Style::default().bg(theme.panel_bg)),
-        Rect::new(area.x, y, w, 1),
-    );
-    y += 1;
-
-    // 5. Clocks
-    if y < y_end && area.height >= 14 {
+    // 4. Clocks (when height permits)
+    if area.height >= 12 {
         let sclk = gpu
             .sclk_mhz
             .map(|m| format!("{m}"))
@@ -299,25 +192,56 @@ pub fn render_tile_sidebar(
         );
         y += 1;
     }
+    if y >= y_end {
+        return;
+    }
 
-    // 6. Braille Temp & Power Micro-Line Charts
+    // Subtle divider separating static gauges from rolling Braille trends
+    if y_end.saturating_sub(y) >= 8 {
+        let sep = "─".repeat(usize::from(w));
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                sep,
+                Style::default().fg(theme.gauge_track),
+            )))
+            .style(Style::default().bg(theme.panel_bg)),
+            Rect::new(area.x, y, w, 1),
+        );
+        y += 1;
+    }
+
+    // 5. Unified TEMP & PWR headers + Braille Micro-Line Charts (zero duplication!)
     let rem = y_end.saturating_sub(y);
     if rem >= 2 {
         let trend_rect = Rect::new(area.x, y, w, rem);
-        let used = if rem >= 9 {
-            render_gpu_trend_blocks(frame, trend_rect, gpu, visual, theme, 2, false)
+        let used = if rem >= 11 {
+            render_gpu_trend_blocks(frame, trend_rect, gpu, visual, theme, 2, true)
         } else if rem >= 6 {
-            render_gpu_trend_blocks(frame, trend_rect, gpu, visual, theme, 1, false)
+            render_gpu_trend_blocks(frame, trend_rect, gpu, visual, theme, 1, true)
         } else {
             render_gpu_inline_trends(frame, trend_rect, gpu, visual, theme, false)
         };
         y += used;
     }
 
-    // 7. Top VRAM processes filling remaining vertical rows
+    // Subtle divider before VRAM processes when vertical space allows
+    if y_end.saturating_sub(y) >= 3 {
+        let sep = "─".repeat(usize::from(w));
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                sep,
+                Style::default().fg(theme.gauge_track),
+            )))
+            .style(Style::default().bg(theme.panel_bg)),
+            Rect::new(area.x, y, w, 1),
+        );
+        y += 1;
+    }
+
+    // 6. Top VRAM processes filling remaining vertical rows
     if y < y_end {
         let proc_rows = usize::from(y_end - y);
-        let name_w = usize::from(w).saturating_sub(9).clamp(4, 18);
+        let name_w = usize::from(w).saturating_sub(8).clamp(4, 18);
         if gpu.processes.is_empty() {
             frame.render_widget(
                 Paragraph::new(Line::from(Span::styled(
@@ -357,11 +281,12 @@ pub fn render_tile_sidebar(
 /// Render a compact bottom telemetry strip per GPU (vertical Top-Honeycomb / Bottom-Strip layout).
 pub fn render_compact_strip(
     frame: &mut Frame<'_>,
-    area: Rect,
+    raw_area: Rect,
     gpu: &GpuSnapshot,
     visual: &GpuVisualState,
     theme: &Theme,
 ) {
+    let area = pad_x(raw_area, 1);
     if area.width < 12 || area.height == 0 {
         return;
     }
@@ -534,7 +459,7 @@ pub fn render_cluster_inspector(
                 .add_modifier(Modifier::BOLD),
         ));
 
-    let inner = block.inner(area);
+    let inner = pad_x(block.inner(area), 1);
     frame.render_widget(block, area);
 
     if inner.width < 16 || inner.height < 4 {

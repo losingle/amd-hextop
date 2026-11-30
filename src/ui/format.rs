@@ -74,7 +74,22 @@ pub fn truncate_str(s: &str, max_chars: usize) -> String {
     }
 }
 
+/// Shrink a rectangle horizontally by `cols` on both left and right edges
+/// when wide enough, preventing text or sparklines from touching box borders.
+#[inline]
+pub fn pad_x(area: Rect, cols: u16) -> Rect {
+    if area.width > cols * 2 + 4 {
+        Rect::new(area.x + cols, area.y, area.width - cols * 2, area.height)
+    } else {
+        area
+    }
+}
+
 /// Render a header row + 1-or-2-row Braille Temperature & Power trend pair inside `area`.
+///
+/// When `rich_headers` is `true` (multi-GPU tile sidebar), the headers carry the
+/// full `TEMP E/J/M` and `PWR W/Cap` readouts directly above each curve so those
+/// metrics are never duplicated in the same sidebar.
 /// Returns the number of vertical rows consumed.
 pub fn render_gpu_trend_blocks(
     frame: &mut Frame<'_>,
@@ -83,7 +98,7 @@ pub fn render_gpu_trend_blocks(
     visual: &GpuVisualState,
     theme: &Theme,
     chart_h: u16,
-    verbose_temp_label: bool,
+    rich_headers: bool,
 ) -> u16 {
     if area.width < 10 || area.height < 1 + chart_h {
         return 0;
@@ -115,35 +130,69 @@ pub fn render_gpu_trend_blocks(
         .or(gpu.edge_temp_c);
     let t_now = gpu.junction_temp_c.or(gpu.edge_temp_c);
 
-    let temp_prefix = if verbose_temp_label {
-        if has_junc {
-            "TEMP Junc "
-        } else {
-            "TEMP Edge "
+    let mut t_hdr = vec![Span::styled("TEMP ", Style::default().fg(theme.text_muted))];
+    if rich_headers {
+        if let Some(e) = gpu.edge_temp_c {
+            t_hdr.push(Span::styled("E", Style::default().fg(theme.text_muted)));
+            t_hdr.push(Span::styled(
+                format!("{e:.0}°"),
+                Style::default()
+                    .fg(theme.temp_color(e))
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+        if let Some(j) = gpu.junction_temp_c {
+            t_hdr.push(Span::styled(" J", Style::default().fg(theme.text_muted)));
+            t_hdr.push(Span::styled(
+                format!("{j:.0}°"),
+                Style::default()
+                    .fg(theme.temp_color(j))
+                    .add_modifier(Modifier::BOLD),
+            ));
+        }
+        if let Some(m) = gpu.mem_temp_c {
+            if w >= 22 {
+                t_hdr.push(Span::styled(" M", Style::default().fg(theme.text_muted)));
+                t_hdr.push(Span::styled(
+                    format!("{m:.0}°"),
+                    Style::default()
+                        .fg(theme.temp_color(m))
+                        .add_modifier(Modifier::BOLD),
+                ));
+            }
+        }
+        if gpu.edge_temp_c.is_none() && gpu.junction_temp_c.is_none() {
+            t_hdr.push(Span::styled("N/A", Style::default().fg(theme.text_muted)));
+        }
+        if let Some(pk) = t_peak {
+            if w >= 26 {
+                t_hdr.push(Span::styled(
+                    format!(" ▲{pk:.0}°"),
+                    Style::default().fg(theme.text_muted),
+                ));
+            }
         }
     } else {
-        "TEMP "
-    };
-
-    let mut t_hdr = vec![Span::styled(
-        temp_prefix,
-        Style::default().fg(theme.text_muted),
-    )];
-    if let Some(t) = t_now {
         t_hdr.push(Span::styled(
-            format!("{t:.0}°C"),
-            Style::default()
-                .fg(theme.temp_color(t))
-                .add_modifier(Modifier::BOLD),
-        ));
-    } else {
-        t_hdr.push(Span::styled("N/A", Style::default().fg(theme.text_muted)));
-    }
-    if let Some(pk) = t_peak {
-        t_hdr.push(Span::styled(
-            format!("  ▲{pk:.0}°"),
+            if has_junc { "Junc " } else { "Edge " },
             Style::default().fg(theme.text_muted),
         ));
+        if let Some(t) = t_now {
+            t_hdr.push(Span::styled(
+                format!("{t:.0}°C"),
+                Style::default()
+                    .fg(theme.temp_color(t))
+                    .add_modifier(Modifier::BOLD),
+            ));
+        } else {
+            t_hdr.push(Span::styled("N/A", Style::default().fg(theme.text_muted)));
+        }
+        if let Some(pk) = t_peak {
+            t_hdr.push(Span::styled(
+                format!("  ▲{pk:.0}°"),
+                Style::default().fg(theme.text_muted),
+            ));
+        }
     }
 
     frame.render_widget(
@@ -166,6 +215,11 @@ pub fn render_gpu_trend_blocks(
     );
     y += chart_h;
 
+    // Leave 1 breathing row between Temp curve and Power header when vertical budget allows.
+    if y_end.saturating_sub(y) >= 2 + chart_h {
+        y += 1;
+    }
+
     // 2. Power draw trend
     if y + chart_h < y_end {
         let p_series = visual.history.recent_series(max_pts, |s| s.power_watts);
@@ -179,15 +233,30 @@ pub fn render_gpu_trend_blocks(
             .max(50.0);
 
         let mut p_hdr = vec![Span::styled("PWR  ", Style::default().fg(theme.text_muted))];
-        if let Some(pw) = gpu.power_watts {
-            p_hdr.push(Span::styled(
-                format!("{pw:.0}W"),
-                Style::default()
-                    .fg(theme.power_color(pw, cap_copy))
-                    .add_modifier(Modifier::BOLD),
-            ));
-        } else {
-            p_hdr.push(Span::styled("N/A", Style::default().fg(theme.text_muted)));
+        match (gpu.power_watts, cap_copy) {
+            (Some(pw), Some(cap)) if rich_headers && cap > 0.0 && w >= 24 => {
+                p_hdr.push(Span::styled(
+                    format!("{pw:.0}W"),
+                    Style::default()
+                        .fg(theme.power_color(pw, cap_copy))
+                        .add_modifier(Modifier::BOLD),
+                ));
+                p_hdr.push(Span::styled(
+                    format!("/{cap:.0}W"),
+                    Style::default().fg(theme.text_muted),
+                ));
+            }
+            (Some(pw), _) => {
+                p_hdr.push(Span::styled(
+                    format!("{pw:.0}W"),
+                    Style::default()
+                        .fg(theme.power_color(pw, cap_copy))
+                        .add_modifier(Modifier::BOLD),
+                ));
+            }
+            (None, _) => {
+                p_hdr.push(Span::styled("N/A", Style::default().fg(theme.text_muted)));
+            }
         }
         if let Some(pk) = p_peak {
             p_hdr.push(Span::styled(

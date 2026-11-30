@@ -11,6 +11,7 @@ use ratatui::Frame;
 
 use crate::collector::cpu::{CoreLoad, CpuSnapshot};
 use crate::state::CpuHistory;
+use crate::ui::format::pad_x;
 use crate::ui::sparkline::render_braille_line_chart;
 use crate::ui::theme::Theme;
 
@@ -155,7 +156,7 @@ pub fn render_cpu_deck(
         0
     };
 
-    let left_rect = Rect::new(inner.x, inner.y, left_w, inner.height);
+    let left_rect = pad_x(Rect::new(inner.x, inner.y, left_w, inner.height), 1);
     let sep1_x = inner.x + left_w;
 
     render_left_summary(frame, left_rect, cpu, theme);
@@ -171,14 +172,14 @@ pub fn render_cpu_deck(
     };
 
     if center_w >= 4 {
-        let center_rect = Rect::new(center_x, inner.y, center_w, inner.height);
+        let center_rect = pad_x(Rect::new(center_x, inner.y, center_w, inner.height), 1);
         render_many_core_braille_matrix(center_rect, frame.buffer_mut(), &cpu.core_loads, theme);
     }
 
     if show_trends && right_w >= 14 {
         let sep2_x = inner.x + inner.width - right_w - 1;
         draw_vsep(frame.buffer_mut(), sep2_x, inner.y, inner.height, theme);
-        let right_rect = Rect::new(sep2_x + 1, inner.y, right_w, inner.height);
+        let right_rect = pad_x(Rect::new(sep2_x + 1, inner.y, right_w, inner.height), 1);
         render_cpu_trends(frame, right_rect, cpu, history, theme);
     }
 }

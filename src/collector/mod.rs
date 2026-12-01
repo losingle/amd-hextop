@@ -2,6 +2,8 @@
 //! immutable `Arc<SystemSnapshot>` instances to the lock-free-friendly render loop.
 
 pub mod cpu;
+#[cfg(target_os = "windows")]
+pub mod cpu_win;
 pub mod demo;
 #[cfg(target_os = "linux")]
 pub mod kfd;
@@ -18,7 +20,11 @@ use std::sync::{Arc, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use cpu::{CpuCollector, CpuSnapshot};
+use cpu::CpuSnapshot;
+#[cfg(target_os = "linux")]
+use cpu::CpuCollector;
+#[cfg(target_os = "windows")]
+use cpu_win::CpuCollector;
 use demo::DemoSimulator;
 #[cfg(target_os = "linux")]
 use procfs::{collect_processes_for_gpus, finalize_gpu_processes};

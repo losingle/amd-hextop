@@ -73,6 +73,36 @@ fn print_probe() {
                 sample.mclk_mhz, sample.usage_percent
             );
         }
+        {
+            let mut cpu = collector::cpu_win::CpuCollector::discover();
+            let _ = cpu.collect();
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let c = cpu.collect();
+            println!(
+                "cpu model={:?} cores={} threads={} busy={:.1}% sys={:.1}% iowait={:.1} freq={:?}GHz mem={}MiB/{}MiB temp={:?} power={:?}",
+                c.model_name,
+                c.physical_cores,
+                c.logical_threads,
+                c.total_busy_percent,
+                c.sys_percent,
+                c.iowait_percent,
+                c.freq_ghz,
+                c.mem_used_bytes / 1_048_576,
+                c.mem_total_bytes / 1_048_576,
+                c.temp_c,
+                c.power_watts
+            );
+            let rows: Vec<String> = c
+                .core_loads
+                .iter()
+                .enumerate()
+                .map(|(i, l)| match l.sibling_pct {
+                    Some(s) => format!("{i}:{:.0}/{:.0}", l.primary_pct, s),
+                    None => format!("{i}:{:.0}", l.primary_pct),
+                })
+                .collect();
+            println!("cpu cores={}", rows.join(" "));
+        }
         for dev in collector::windows::discover_amd_gpus() {
             let tel = collector::windows::read_gpu_telemetry(&dev);
             println!(

@@ -156,6 +156,40 @@ All telemetry is read directly from standard Linux kernel virtual filesystems (g
 
 ---
 
+## Windows Data Sources
+
+The Windows backend (`collector/cpu_win.rs`, `collector/adlx.rs`, PDH) fills the
+same panels from native Win32 APIs. Every value is measured; nothing is
+estimated, and no value is back-filled from a secondary source.
+
+- **GPU Discovery & Identity**: DXGI adapter enumeration (`LUID`, vendor/device id, `qwMemorySize` from the display-adapter registry key)
+- **GPU Live Telemetry**: ADLX — `GPUUsage`, `GPUTemperature`, `GPUHotspotTemperature`, `GPUPower`, `GPUBoardPower`, SCLK/MCLK, fan where the board exposes it
+- **Per-Process VRAM**: PDH `\GPU Process Memory(*)\Dedicated Usage` with `\GPU Adapter Memory(*)\Dedicated Usage`, per-PID naming via `K32GetModuleBaseNameW`
+- **Host CPU**: `NtQuerySystemInformation(SystemProcessorPerformanceInformation)` for per-logical-CPU idle/kernel/user time, `GetLogicalProcessorInformationEx(RelationProcessorCore)` for the physical-core/SMT map, `CallNtPowerInformation(ProcessorInformation)` for the current clock, and the registry `ProcessorNameString` for the model
+- **System RAM**: `GlobalMemoryStatusEx`
+
+### Not Available on Windows (by OS design)
+
+These fields stay empty or zero. There is no Windows API that measures them, and
+the backend deliberately does not synthesise a substitute:
+
+| Field | Reason |
+| --- | --- |
+| `mem_busy_percent` | WDDM exposes no memory-bus utilisation counter. Deriving it from `VRAM used` deltas would be a heuristic, not a measurement, so it is left empty. |
+| `temp_c`, `ccd_temps_c` (CPU) | No official user-mode API for CPU thermal sensors. `MSAcpi_ThermalZoneTemperature` returns the ACPI thermal zone (often 0 or unavailable), not die/per-core temperature. Vendor agents (Ryzen Master, HWiNFO) are out of scope. |
+| `power_watts` (CPU) | Windows has no RAPL-equivalent exposed to user mode; same vendor-agent constraint. |
+| `iowait_percent` | Windows has no iowait accounting — `% Idle Time` already folds in disk wait. |
+| `load_avg` | Windows has no load-average concept; the metric does not exist in Win32. |
+| `fan_rpm`, `fan_percent` | Board-dependent; ADLX reports `supported = false` on most iGPUs/APUs. |
+| `cu_count` (authoritative) | ADLX does not expose compute-unit counts. The value comes from a `DeviceId` lookup table and is flagged `estimated = true`. |
+
+GPU hotspot/junction temperature is reported when ADLX supports it (typically
+discrete cards); on APUs the driver returns unsupported and the field stays
+empty — matching the Linux backend, where the corresponding `hwmon` channel is
+also absent.
+
+---
+
 ## Project Architecture
 
 ```text
